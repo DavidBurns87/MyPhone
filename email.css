@@ -1,0 +1,67 @@
+/* main styles */
+
+title, option, select, textarea, input, body, table, tr, td {
+	font-family: Verdana, Arial, Helvetica, sans-serif;
+	font-size: 10px;
+}
+
+body {
+        background-color: #FFFFFF;
+}
+
+/* links */
+.textTitle {
+	font-size: 12px;
+	font-weight: bold;
+}
+
+.textHeaderDark {
+	font-size: 12px;
+	color: #ffffff;
+}
+
+.textSubHeaderDark {
+	font-size: 10px;
+	color: black;
+	font-weight: bold;
+}
+
+.textArea {
+	font-size: 12px;
+}
+
+.textEditTitle {
+	font-size: 10px;
+	font-weight: bold;
+}
+
+.textMenuHeader {
+	color: #ffffff;
+	background-color: #9C9C9C;
+	font-family: Verdana, Arial, Helvetica, sans-serif;
+	font-size: 10px;
+	font-weight: bold;
+}
+
+.textMenuItem {
+	background-color: #f5f5f5;
+	color: blue;
+	font-family: Verdana, Arial, Helvetica, sans-serif;
+	font-size: 10px;
+}
+
+.textMenuSubItem {
+	background-color: #ffffff;
+	font-family: Verdana, Arial, Helvetica, sans-serif;
+	font-size: 10px;
+}
+
+.textMenuItemSelected {
+	background-color: #E1E1E1;
+	font-family: Verdana, Arial, Helvetica, sans-serif;
+	font-size: 10px;
+}
+
+.txtErrorTextBox {
+	border: 2px solid #ff0000;
+}

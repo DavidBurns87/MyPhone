@@ -1,0 +1,824 @@
+<?
+include_once ("./Common.php");
+
+$QueryTypes = array("callin"=>"Calls In","callout"=>"Calls Out","diatherixbilling"=>"Diatherix Billing");
+$DiatherixQueryTypes = array("diatherixbilling"=>"Diatherix Billing");
+
+function GetQueueInfo ($P_Socket,$P_Queue) {
+
+        $AgentCNT = 0;
+        $Info = array();
+
+        fputs($P_Socket, "Action: Command\r\n");
+        fputs($P_Socket, "Command: queue show $P_Queue\r\n\r\n");
+
+        while (1) {
+                $Line = fgets($P_Socket);
+                if (eregi("has ([0-9]+) calls .+ \(([0-9]+)s holdtime.+ ([0-9]+)s talktime\).+, C:([0-9]+), A:([0-9]+)",$Line,$Parse)) {
+                        $Info["general"]["inqueue"] = "Calls currently in queue::".$Parse[1];
+                        $Info["general"]["holdtime"] = "Average time in queue::".$Parse[2];
+                        $Info["general"]["talktime"] = "Average time on call::".$Parse[3];
+                        $Info["general"]["completed"] = "Number of answered calls::".$Parse[4];
+                        $Info["general"]["abandoned"] = "Number of abondoned calls::".$Parse[5];
+                } elseif (eregi("([^(]+)\(SIP/([0-9]+)\) \([^)]+\) \(([^)]+)\) has taken +([^ ]+)",$Line,$Parse)) {
+			$AgentName = trim($Parse[1]);
+			$Key = "agent".$Parse[2];
+                        $Info[$Key]["status"] = $Parse[3];
+                        if ($Parse[4] == "no") {
+                                $Info[$Key]["calls"] = 0;
+                        } else {
+				$DB = DBConnect("asterisk"); 
+				$QString = "select id from queue_log where event regexp 'CONNECT' and agent regexp '$AgentName' and time regexp '".date('Y-m-d')."' and queuename='".$P_Queue."'";
+				$Query = mysql_query($QString);
+                                $Info[$Key]["calls"] = mysql_num_rows($Query);
+                        }
+                        $AgentCNT++;
+                } elseif (eregi("([0-9]+). .+wait: ([^,]+)",$Line,$Parse)) {
+                        $Key = "caller".$Parse[1];
+                        $Info[$Key]["holdtime"] = $Parse[2];
+                } elseif (eregi("end command",$Line)) {
+                        break;
+                }
+        }
+
+        $Info["general"]["agentcnt"] = "Number of agents currently logged in to queue::".$AgentCNT;
+        return($Info);
+
+}
+
+function GetHMS($P_Sec) {
+
+	$MinSec = $P_Sec%3600;
+	$CallHrs = sprintf("%02d",intval($P_Sec/3600));
+	$CallMins = sprintf("%02d",intval($MinSec/60));
+	$CallSecs = sprintf("%02d",$MinSec%60);
+
+	return "$CallHrs:$CallMins:$CallSecs";
+
+}
+
+function DisplayReportsPage () {
+
+	session_start();
+	$USER = $_SESSION['USERNAME'];
+
+	print "<head>\n";
+	print " <link href=main.css rel=stylesheet>\n";
+	print " <script type=text/javascript src=javascripts.js></script>\n";
+	print "</head>\n";
+
+/*	print "<body leftmargin=0 topmargin=0 marginwidth=0 marginheight=0 bgcolor=#a9a9a9 onLoad=SetResizeFunction() onResize=SetResizeFunction()>\n";*/
+	print "<body leftmargin=0 topmargin=0 marginwidth=0 marginheight=0 bgcolor=#a9a9a9 onLoad=CheckQuery() onResize=SetResizeFunction()>\n";
+	print " <form action=ReportsCGI.php method=post name=fmTitle>\n";
+	print "  <table width=100% cellspacing=0 cellpadding=0>\n";
+	print "   <tr>\n";
+	print "    <td>\n";
+	DisplayHeader("Reports");
+	print "    </td>\n";
+	print "   </tr>\n";
+	print "   <tr>\n";
+	print "    <td>\n";
+	print "     <table width=100% cellspacing=0 cellpadding=0>\n";
+	print "      <tr>\n";
+	print "       <td width=20% valign=top>\n";
+	DisplayActionReports();
+	print "       </td>\n";
+	print "       <td valign=top>\n";
+	DisplayBodyReports();
+	print "       </td>\n";
+	print "      </tr>\n";
+	print "     </table>\n";
+	print "    </td>\n";
+	print "   </tr>\n";
+	print "  </table>\n";
+	print "  <input type=hidden name=vAction value=>\n";
+	print "  <input type=hidden name=vWinHeight value=>\n";
+	print "  <input type=hidden id=idTimeoutHandler name=TimeoutHandler>\n";
+	if (!file_exists("$USER.csv")) {
+		print "  <script>HideSave()</script>\n";
+	}
+	print " </form>\n";
+	print "</body>\n";
+
+}
+
+function DisplayActionReports() {
+        session_start();
+	$USER = $_SESSION['USERNAME'];
+      
+	global $QueryTypes;
+	global $DiatherixQueryTypes;
+
+        print "        <table align=left bgcolor=#f5f5f5 width=100% cellpadding=1 cellspacing=0 border=0>\n";
+        print "         <tr>\n";
+        print "          <td valign=top rowspan=2 width=100% style=\"padding: 5px; border-right: #aaaaaa 1px solid;\" bgcolor=#f5f5f5>\n";
+        print "           <table cellpadding=3 cellspacing=0 border=0 width=100%>\n";
+        print "            <tr>\n";
+        print "             <td colspan=2 class=textMenuHeader align=center>Actions</td>\n";
+        print "            </tr>\n";
+	print "            <tr>\n";
+	print "             <td class=textMenuItem><b>Report Type:</b>\n";
+	print "             </td>\n";
+	$summary = "checked";
+	$detailed = "";
+	if (isset($_POST["vDetailedReport"])) {
+		$detailed = "checked";
+		$summary = "";
+	} 
+	print "             <td>\n";
+	print "              <input type=checkbox name=vSummaryReport onClick=CheckReportType('Summary') $summary> Summary\n";
+	print "              <input type=checkbox name=vDetailedReport onClick=CheckReportType('Detailed') $detailed> Detailed\n";
+	print "             </td>\n";
+        print "            </tr>\n";
+	print "            <tr>\n"; 
+	print "             <td colspan=2 background=images/menu_line.gif>\n";
+        print "            </tr>\n";
+	print "            <tr>\n"; 
+        print "             <td class=textMenuItem><b>Company:</b>\n";
+	print "             </td>\n";
+	print "             <td>\n";
+        print "              <select name=vRptCompany size=1 onChange=SubmitAction()>\n";
+	print "	              <option selected>Select Company</option>\n";
+	$Company = $_POST["vRptCompany"];
+	$DB = DBConnect("asterisk");
+        $QString = "select accountcode from sip_conf where name='$USER'";
+	$Query = DBCmd($QString);
+	$QRow = mysql_fetch_array($Query);
+	$ACode = $QRow["accountcode"];
+	if ($ACode == "121") {
+		$QString = "select * from companys order by company";
+	} else {
+		$QString = "select * from companys where cdr='$ACode' order by company";
+	}
+	$Query = DBCmd($QString);
+        if (mysql_num_rows($Query) > 0) {
+                while ($QRow = mysql_fetch_array($Query)) {
+                        $DBCompany = $QRow["company"];
+			$CompanyArray[$DBCompany]=$QRow["cdr"];
+			if ($Company == "") {
+				print "               <option selected>$DBCompany</option>\n";
+				$Company = $DBCompany;
+			} else if ($DBCompany == $Company) {
+				print "               <option selected>$DBCompany</option>\n";
+			} else {
+				print "               <option>$DBCompany</option>\n";
+			}
+                }
+        }
+	print "              </select>\n";
+	print "             </td>\n";
+	print "            </tr>\n";
+	print "            <tr>\n"; 
+	print "             <td colspan=2 background=images/menu_line.gif>\n";
+        print "            </tr>\n";
+	print "	           <tr>\n";
+	print "             <td class=textMenuItem><b>Start Date:</b>\n";
+	$QString = "select distinct year(calldate) from cdr_conf";
+	$Query = DBCmd($QString);
+	$i=0;
+	if (mysql_num_rows($Query) > 0) {
+		while ($QRow = mysql_fetch_array($Query)) {
+			$YearArray[$i++]=$QRow[0];
+		}
+	}
+	print "             </td>\n";
+	print "             <td>\n";
+	if (isset($_POST["vStartYear"])) {
+		$StartYear = $_POST["vStartYear"];
+	} else {
+		$StartYear = date('Y');
+	}
+	print "              <select name=vStartYear size=1>\n";
+	$Year = $YearArray[0];
+	for ($i=$Year;$i<=date('Y');$i++) {
+		if ($i == $StartYear) {
+			print "               <option selected>$i</option>\n";
+		} else {
+			print "               <option>$i</option>\n";
+		}
+	}
+	print "              </select>\n";
+	print " / \n";
+	if (isset($_POST["vStartMonth"])) {
+		$StartMonth = $_POST["vStartMonth"];
+	} else {
+		$StartMonth = date('n');
+	}
+        print "              <select name=vStartMonth size=1>\n";
+        for ($i=1;$i<=12;$i++) {
+		if ($i == $StartMonth) {
+			print "               <option selected>$i</option>\n";
+		} else {
+			print "               <option>$i</option>\n";
+		}
+        }
+        print "              </select>\n";
+	print " / \n";
+	if (isset($_POST["vStartDay"])) {
+		$StartDay = $_POST["vStartDay"];
+	} else {
+		$StartDay = date('j');
+	}
+        print "              <select name=vStartDay size=1>\n";
+        for ($i=1;$i<=31;$i++) {
+		if ($i == $StartDay) {
+			print "               <option selected>$i</option>\n";
+		} else {
+			print "               <option>$i</option>\n";
+		}
+        }
+        print "              </select>\n";
+        print "             </td>\n";
+        print "            </tr>\n";
+	print "            <tr>\n"; 
+	print "             <td colspan=2 background=images/menu_line.gif>\n";
+        print "            </tr>\n";
+	print "            <tr>\n";
+        print "             <td class=textMenuItem><b>End Date:</b>\n";
+	print "             </td>\n";
+	print "             <td>\n";
+	if (isset($_POST["vEndYear"])) {
+		$EndYear = $_POST["vEndYear"];
+	} else {
+		$EndYear = date('Y');
+	}
+	$Year = $YearArray[0];
+        print "              <select name=vEndYear size=1>\n";
+	for ($i=$Year;$i<=date('Y');$i++) {
+		if ($i == $EndYear) {
+			print "               <option selected>$i</option>\n";
+		} else {
+			print "               <option>$i</option>\n";
+		}
+	}
+        print "              </select>\n";
+        print " / \n";
+	if (isset($_POST["vEndMonth"])) {
+		$EndMonth = $_POST["vEndMonth"];
+	} else {
+		$EndMonth = date('n');
+	}
+        print "              <select name=vEndMonth size=1>\n";
+        for ($i=1;$i<=12;$i++) {
+		if ($i == $EndMonth) {
+			print "               <option selected>$i</option>\n";
+		} else {
+			print "               <option>$i</option>\n";
+		}
+        }
+        print "              </select>\n";
+        print " / \n";
+	if (isset($_POST["vEndDay"])) {
+		$EndDay = $_POST["vEndDay"];
+	} else {
+		$EndDay = date('j');
+	}
+        print "              <select name=vEndDay size=1>\n";
+        for ($i=1;$i<=31;$i++) {
+		if ($i == $EndDay) {
+			print "               <option selected>$i</option>\n";
+		} else {
+			print "               <option>$i</option>\n";
+		}
+        }
+        print "              </select>\n";
+	print "             </td>\n";
+        print "            </tr>\n";
+	print "            <tr>\n"; 
+	print "             <td colspan=2 background=images/menu_line.gif>\n";
+        print "            </tr>\n";
+	print "	           <tr>\n";
+	print "		    <td class=textMenuItem><b>Query Type:</b>\n";
+	print "             </td>\n";
+	print "             <td>\n";
+	$Query = $_POST["vQuery"];
+	if ($Query == "") {
+		if ($USER == "9423" or $USER == "9432" or $USER == "0870") {
+			$Query = "diatherixbilling";
+		} else {
+			$Query = "callin";
+		}
+	} 
+	print "              <select name=vQuery size=1 onChange=\"CheckExpression()\">\n";
+	if ($USER == "9423" or $USER == "9432" or $USER == "0870") {
+		$QTypes = $DiatherixQueryTypes;
+	} else {
+		$QTypes = $QueryTypes;
+	}
+	while (list($Value,$Name) = each($QTypes)) {
+		if ($Query == $Value) {
+			print "               <option selected value=$Value>$Name</option>\n";
+		} else {
+			print "               <option value=$Value>$Name</option>\n";
+		}
+	}
+	print "              </select>\n";
+		print "             </td>\n";
+		print "            </tr>\n";
+		print "            <tr>\n"; 
+		print "             <td colspan=2 background=images/menu_line.gif>\n";
+		print "            </tr>\n";
+		print "	           <tr>\n";
+		print "		    <td class=textMenuItem><b>Extension:</b>\n";
+		print "             </td>\n";
+		$Agent = $_POST["vAgent"];
+		print "             <td>\n";
+		print "		     <input type=text name=vAgent size=6 maxlength=64 value=$Agent>\n";
+		print "             </td>\n";
+		print "            </tr>\n";
+		print "            <tr>\n"; 
+		print "             <td colspan=2 background=images/menu_line.gif>\n";
+		print "            </tr>\n";
+		print "            <tr>\n";
+		print "		    <td class=textMenuItem><b>External Number:</b>\n";
+		print "             </td>\n";
+		$PSTNNum = $_POST["vPSTNNum"];
+		print "             <td>\n";
+		print "		     <input type=text name=vPSTNNum size=14 maxlength=64 value=$PSTNNum>\n";
+		print "             </td>\n";
+		print "            </tr>\n";
+		print "            <tr>\n"; 
+		print "             <td colspan=2 background=images/menu_line.gif>\n";
+		print "            </tr>\n";
+		print "            <tr>\n";
+		print "		    <td class=textMenuItem><b>Regular Expression:</b>\n";
+		print "             </td>\n";
+		$Expression = "\"".$_POST["vExpression"]."\"";
+		print "             <td>\n";
+		print "		     <input type=text name=vExpression size=30 maxlength=256 value=$Expression>\n";
+		print "             </td>\n";
+		print "            </tr>\n";
+		print "            <tr>\n";
+		print "             <td colspan=2 background=images/menu_line.gif></td>\n";
+		print "            </tr>\n";
+		print "            <tr>\n";
+		print "             <td colspan=2 align=right>\n";
+		print "              <input type=button id=idSave onClick=location.href='SaveCSV.php?AGENT=$USER' onMouseUp=HideSave() value=Save>\n";
+		print "              <input type=submit id=idSubmit name=vSubmit value=Submit onClick=CheckQuery()>\n";
+		print "             </td>\n";
+		print "            </tr>\n";
+		print "	           <tr>\n";
+		print "             <td colspan=2 height=500></td>\n";
+		print "            </tr>\n";
+		print "           </table>\n";
+		print "          </td>\n";
+		print "         </tr>\n";
+		print "        </table>\n";
+		print "        <input type=hidden name=vForm value=Reports>\n";
+	}
+
+	function DisplayBodyReports() {
+		session_start();
+
+		global $QueryTypes;
+
+		$count = 1;
+
+		if (isset($_POST["vStartMonth"])) {
+			$CDRID = $_POST["vRptCompany"];
+		$QString = "select * from companys where company = '$CDRID'";
+		$Query = mysql_query($QString);
+		if (mysql_num_rows($Query) > 0) {
+			$QRow = mysql_fetch_array($Query);
+			$Value = $QRow["cdr"];
+			if ($Value == "999") {
+				$CDR = ".*";
+			} else {
+				$CDR = $QRow["cdr"];
+			}
+		} else {
+			$CDR = ".*";
+		}
+		$StartDis = $_POST["vStartMonth"]."/".$_POST["vStartDay"]."/".$_POST["vStartYear"];
+		$EndDis = $_POST["vEndMonth"]."/".$_POST["vEndDay"]."/".$_POST["vEndYear"];
+		$SMonth = str_pad($_POST["vStartMonth"], 2, "0", STR_PAD_LEFT);
+		$SDay = str_pad($_POST["vStartDay"], 2, "0", STR_PAD_LEFT);
+		$EMonth = str_pad($_POST["vEndMonth"], 2, "0", STR_PAD_LEFT);
+		$EDay = str_pad($_POST["vEndDay"], 2, "0", STR_PAD_LEFT);
+		$StartCall = $_POST["vStartYear"]."-".$SMonth."-".$SDay." 00:00:00";
+		$EndCall = $_POST["vEndYear"]."-".$EMonth."-".$EDay." 23:59:59";
+
+		$TotalDuration = 0;
+		$TotalBillable = 0;
+		$Agent=$_POST["vAgent"];
+		$PSTNNum=$_POST["vPSTNNum"];
+		$Regex = $_POST["vExpression"];
+		$QueryType = $_POST["vQuery"];
+	}
+
+	$USER = $_SESSION['USERNAME'];
+	if ($QueryType == "callin") {
+		$QString = "select * from cdr_conf where calldate >= '$StartCall' and calldate <= '$EndCall' and ((dstchannel regexp '^SIP' or dstchannel regexp '^Local' or lastapp regexp 'VoiceMail') and channel not regexp '^SIP')";
+		if ($Agent != "") {
+			$QString = $QString . " and dstchannel regexp '$Agent\[@-\]'";
+		}
+		if ($PSTNNum != "") {
+			$QString = $QString . " and src regexp '$PSTNNum'";
+		}
+		if ($Regex != "") {
+			$QString = "$QString $Regex";
+		}
+	} else if ($QueryType == "callout") {
+/*		$QString = "select * from cdr_conf where calldate >= '$StartCall' and calldate <= '$EndCall' and (channel regexp '^SIP' and channel not regexp 'voipinno') and accountcode='$CDR'";*/
+		$QString = "select * from cdr_conf where calldate >= '$StartCall' and calldate <= '$EndCall' and (channel regexp '^SIP' and dstchannel regexp 'IAX')";
+		if ($Agent != "") {
+			$QString = $QString . " and channel regexp '$Agent\[@-\]'";
+		}
+		if ($PSTNNum != "") {
+			$QString = $QString . " and dst regexp '$PSTNNum'";
+		}
+		if ($Regex != "") {
+			$QString = "$QString $Regex";
+		}
+	} else if ($QueryType == "internal") {
+		$QString = "select * from cdr_conf where calldate >= '$StartCall' and calldate <= '$EndCall' and (channel regexp '^SIP' and dstchannel regexp 'SIP')";
+		if ($Agent != "") {
+			$QString = $QString . " and channel regexp '$Agent\[@-\]'";
+		}
+		if ($PSTNNum != "") {
+			$QString = $QString . " and dst regexp '$PSTNNum'";
+		}
+		if ($Regex != "") {
+			$QString = "$QString $Regex";
+		}
+        } else if ($QueryType == "diatherixbilling") {
+                $QString = "select * from cdr_conf where calldate >= '$StartCall' and calldate <= '$EndCall' and lastdata regexp 'diatherix-billing'";
+                if ($Agent != "") {
+                        $QString = $QString . " and channel regexp '$Agent\[@-\]'";
+                }
+                if ($Peer != "") {
+                        $QString = $QString . " and dst regexp '$Peer'";
+                }
+	} else if ($QueryType == "regex") {
+		$QString = "select * from cdr_conf where calldate >= '$StartCall' and calldate <= '$EndCall' $Expression";
+	}
+
+	print "  <table width=100% cellpadding=0 cellspacing=0 align=left>\n";
+	print "   <tr>\n";
+	print "    <td align=center bgcolor=#00438C class=textHeaderDark>\n";
+	print "     <b>Reports</b>\n";
+	print "    </td>\n";
+	print "   </tr>\n";
+	print "   <tr bgcolor=#6d88ad class=textSubHeaderDark>\n";
+	print "    <td align=center>Call Report Information</td>\n";
+	print "   </tr>\n";
+	print "   <tr>\n";
+	if($_POST["vSummaryReport"] == "on") {
+		if ($QueryType == "agent") {
+
+			$DialerCalls = 0;
+			$InCalls = 0;
+			$OutCalls = 0;
+			$DialerDuration = 0;
+			$InDuration = 0;
+			$OutDuration = 0;
+
+			print "    <td>\n";
+			print "     <table width=100% cellpadding=0 cellspacing=0 align=left>\n";
+			print "      <tr bgcolor=#a5a5a5 class=textHeader>\n";
+			print "       <td width=33% align=center><b>Agent</b></td>\n";
+			print "       <td width=33% align=center><b>Inbound Calls: (h:m:s)</b></td>\n";
+			print "       <td width=33% align=center><b>Outbound Calls: (h:m:s)</b></td>\n";
+			print "      </tr>\n";
+			print "     </table>\n";
+			print "    </td>\n";
+			print "   </tr>\n";
+			print "   <tr>\n";
+			print "    <td>\n";
+			print "     <div id=ScrollArea style=\"overflow:auto;\" onScroll=SaveScroll()>\n";
+			print "     <table width=100% cellpadding=0 cellspacing=0 align=left>\n";
+			$Query = mysql_query($QStringIn); 
+			$Result = mysql_num_rows($Query);
+			if ($Result > 0) {
+				while ($QRow = mysql_fetch_array($Query)) {
+					$dstchannel = trim($QRow["dstchannel"]);
+					eregi('SIP/([0-9]+)-',$dstchannel,$Parse);
+					$Agent=$Parse[1];
+					if (isset($AgentData[$Agent])) {
+						$AgentData[$Agent]["in"] = $AgentData[$Agent]["in"] + $QRow["billsec"];
+						$Count[$Agent]["in"]++;
+					} else {
+						$AgentData[$Agent]["in"] = $QRow["billsec"];
+						$AgentData[$Agent]["out"] = 0;
+						$Count[$Agent]["in"] = 1;
+						$Count[$Agent]["out"] = 0;
+					}
+					$InCalls++;
+					$InDuration = $InDuration + $QRow["billsec"];
+				}
+			}
+			$Query = mysql_query($QStringOut); 
+			$Result = mysql_num_rows($Query);
+			if ($Result > 0) {
+				while ($QRow = mysql_fetch_array($Query)) {
+					$channel = trim($QRow["channel"]);
+					eregi('SIP/([0-9]+)-',$channel,$Parse);
+					$Agent=$Parse[1];
+					if (isset($AgentData[$Agent])) {
+						$AgentData[$Agent]["out"] = $AgentData[$Agent]["out"] + $QRow["billsec"];
+						$Count[$Agent]["out"]++;
+					} else {
+						$AgentData[$Agent]["in"] = 0;
+						$AgentData[$Agent]["out"] = $QRow["billsec"];
+						$Count[$Agent]["in"] = 0;
+						$Count[$Agent]["out"] = 1;
+					}
+					$OutCalls++;
+					$OutDuration = $OutDuration + $QRow["billsec"];
+				}
+			}
+			ksort($AgentData);
+			$USER = $_SESSION['USERNAME'];
+			$FP=fopen("$USER.csv","w");
+			fwrite($FP,"Agent,Dialer Calls: (h:m:s),Inbound Calls: (h:m:s),Outbound Calls: (h:m:s)\n");
+		        while (list($Agent,$Data) = each($AgentData)) {
+				$ITime = GetHMS($Data["in"]);
+				$OTime = GetHMS($Data["out"]);
+				print "      <tr>\n";
+				print "       <td width=33% align=center>$Agent</td>\n";
+				print "       <td width=33% align=center><b>".$Count[$Agent]["in"].":</b> ($ITime)</td>\n";
+				print "       <td width=33% align=center><b>".$Count[$Agent]["out"].":</b> ($OTime)</td>\n";
+				print "      </tr>\n";
+				fwrite($FP,"$Agent,".$Count[$Agent]["in"].": ($ITime),".$Count[$Agent]["out"].": ($OTime)\n");
+			}
+			fclose($FP);
+			$TotalDialer = GetHMS($DialerDuration);
+			$TotalIn = GetHMS($InDuration);
+			$TotalOut = GetHMS($OutDuration);
+			print "     </table>\n";
+			print "     </div>\n";
+			print "    </td>\n";
+			print "   </tr>\n";
+			print "   <tr>\n";
+			print "    <td>\n";
+			print "     <hr width=100%>\n";
+			print "    </td>\n";
+			print "   </tr>\n";
+			print "   <tr>\n";
+			print "    <td>\n";
+			print "     <table width=100% cellpadding=0 cellspacing=0>\n";
+			print "      <tr>\n";
+			print "       <td width=33% align=center><b>".count($AgentData)."</b>\n";
+			print "       <td width=33% align=center><b>$InCalls: ($TotalIn)</b>\n";
+			print "       <td width=33% align=center><b>$OutCalls: ($TotalOut)</b>\n";
+			print "      </tr>\n";
+			print "     </table>\n";
+			print "    </td>\n";
+			print "   </tr>\n";
+		} else if ($QueryType == "CSQ") {
+/*                } else if (eregi("Q",$QueryType)) {*/
+			eregi("(.+)Q",$QueryType,$Parse);
+			$Queue = $Parse[1];
+                        print "   <tr>\n";
+                        print "    <td>\n";
+                        print "     <table width=100% cellpadding=0 cellspacing=0>\n";
+                        print "      <tr>\n";
+                        print "       <td><br><br></td>\n";
+                        print "      </tr>\n";
+                        print "      <tr>\n";
+                        print "       <td class=textHeader align=center colspan=4>$Queue Queue Stat Totals</td>\n";
+                        print "      </tr>\n";
+                        print "      <tr>\n";
+                        print "       <td><br></td>\n";
+                        print "      </tr>\n";
+
+                        $Socket = AMgrConnect();
+                        $Info = GetQueueInfo($Socket,$Queue);
+                        AMgrDisconnect($Socket);
+                        while (list($ArrayKey,$Array) = each($Info)) {
+                                if ($ArrayKey == "general") {
+                                        while (list($Key,$Value) = each($Array)) {
+                                                eregi ("([^:]+)::(.+)",$Value,$Parse);
+                                                print "      <tr>\n";
+                                                print "       <td width=35%></td>\n";
+                                                print "       <td width=30% align=left>".$Parse[1]." <b>(".$Key."):</b></td>\n";
+						print "       <td width=10% align=left>".$Parse[2]."</td>\n";
+                                                print "       <td width=35%></td>\n";
+                                                print "      </tr>\n";
+                                        }
+                                }
+                        }
+
+                        print "     </table>\n";
+                        print "     <table width=100% cellpadding=0 cellspacing=0>\n";
+                        print "      <tr>\n";
+                        print "       <td><br><br></td>\n";
+                        print "      </tr>\n";
+                        print "      <tr>\n";
+                        print "       <td class=textHeader align=center colspan=5>$Queue Agent Info</td>\n";
+                        print "      </tr>\n";
+                        print "      <tr>\n";
+                        print "       <td><br></td>\n";
+                        print "      </tr>\n";
+                        print "      <tr>\n";
+                        print "       <td width=20% class=textHeader align=center></td>\n";
+                        print "       <td width=20% class=textHeader align=center>Agent</td>\n";
+                        print "       <td width=20% class=textHeader align=center>Status</td>\n";
+                        print "       <td width=20% class=textHeader align=center>Calls</td>\n";
+                        print "       <td width=20% class=textHeader align=center></td>\n";
+                        print "      </tr>\n";
+                        reset($Info);
+                        while (list($ArrayKey,$Array) = each($Info)) {
+                                if (eregi("agent",$ArrayKey)) {
+                                		eregi("([0-9]+)",$ArrayKey,$Parse);
+						$Agent = $Parse[1];
+                                                print "      <tr>\n";
+                                                print "       <td width=20%></td>\n";
+                                                print "       <td width=20% align=center>".$Agent."</td>\n";
+                                                print "       <td width=20% align=center><b>".$Array["status"]."</b></td>\n";
+                                                print "       <td width=20% align=center>".$Array["calls"]."</td>\n";
+                                                print "       <td width=20%></td>\n";
+                                                print "      </tr>\n";
+                                }
+                        }
+
+                        print "      <tr>\n";
+                        print "      </tr>\n";
+                        print "     </table>\n";
+                        print "     <table width=100% cellpadding=0 cellspacing=0>\n";
+                        print "      <tr>\n";
+                        print "       <td><br><br></td>\n";
+                        print "      </tr>\n";
+                        print "      <tr>\n";
+                        print "       <td class=textHeader align=center colspan=5>$Queue Caller Info</td>\n";
+                        print "      </tr>\n";
+                        print "      <tr>\n";
+                        print "       <td><br></td>\n";
+                        print "      </tr>\n";
+                        print "      <tr>\n";
+                        print "       <td width=30% class=textHeader align=center></td>\n";
+                        print "       <td width=20% class=textHeader align=center>Caller Number</td>\n";
+                        print "       <td width=20% class=textHeader align=center>Holdtime</td>\n";
+                        print "       <td width=30% class=textHeader align=center></td>\n";
+                        print "      </tr>\n";
+                        reset($Info);
+                        while (list($ArrayKey,$Array) = each($Info)) {
+                                if (eregi("caller",$ArrayKey)) {
+                                		eregi("([0-9]+)",$ArrayKey,$Parse);
+						$Caller = $Parse[1];
+                                                print "      <tr>\n";
+                                                print "       <td width=30%></td>\n";
+                                                print "       <td width=20% align=center><b>".$Caller."</b></td>\n";
+                                                print "       <td width=20% align=center>".$Array["holdtime"]."</td>\n";
+                                                print "       <td width=30%></td>\n";
+                                                print "      </tr>\n";
+                                }
+                        }
+
+                        print "      <tr>\n";
+                        print "      </tr>\n";
+                        print "     </table>\n";
+			print "     <input type=hidden id=idQueue name=vQueue>\n";
+			print "     <input type=hidden id=idQAction name=vQAction>\n";
+			print "     <input type=hidden id=idQAgent name=vQAgent>\n";
+                        print "    </td>\n";
+                        print "   </tr>\n";
+		} else {
+			$Query = mysql_query($QString); 
+			$Result = mysql_num_rows($Query);
+			if ($Result > 0) {
+				while ($QRow = mysql_fetch_array($Query)) {
+					$TotalDuration = $TotalDuration+$QRow["duration"];
+					$TotalBillable = $TotalBillable+$QRow["billsec"];
+					$count++;
+				}
+			}
+
+			$count--;
+			$TotalTime = GetHMS($TotalDuration);
+
+			print "   <tr>\n";
+			print "    <td><br><br><br>\n";
+			print "   </tr>\n";
+			print "   <tr>\n";
+			print "    <td>\n";
+			print "     <table width=100% cellpadding=0 cellspacing=0>\n";
+			print "      <tr>\n";
+			print "       <td width=50% align=center><b>Number of Calls</b></td>\n";
+			print "       <td width=50% align=center><b>Duration</b></td>\n";
+			print "      </tr>\n";
+			print "      <tr>\n";
+			print "       <td width=50% align=center>".$count."</td>\n";
+			print "       <td width=50% align=center>$TotalTime</td>\n";
+			print "      </tr>\n";
+			print "     </table>\n";
+			print "    </td>\n";
+			print "   </tr>\n";
+		}
+		print "   <tr>\n";
+		print "    <td><br><br><br><br>\n";
+		print "   </td></tr>\n";
+		print "   <tr>\n";
+		print "    <td><br><br><br></td>\n";
+		print "   </tr>\n";
+		print "  </table>\n";
+	} else if($_POST["vDetailedReport"] == "on") {
+		print "   <tr>\n";
+		print "    <td>\n";
+		print "     <table width=100% cellpadding=0 cellspacing=0>\n";
+		print "      <tr bgcolor=#a5a5a5 class=textHeader>\n";
+		print "       <td align=center width=5%><b>Call</b></td>\n";
+		print "       <td align=center width=20%><b>Call Date</b></td>\n";
+		print "       <td align=center width=20%><b>CallerID</b></td>\n";
+		print "       <td align=center width=15%><b>Call Source</b></td>\n";
+		print "       <td align=center width=10%><b>Extension</b></td>\n";
+		print "       <td align=center width=10%><b>Duration</b></td>\n";
+		print "       <td align=center width=10%><b>Disposition</b></td>\n";
+		print "       <td align=center width=10%><b>Recording</b></td>\n";
+		print "      </tr>\n";
+		print "     </table>\n";
+		print "    </td>\n";
+		print "   </tr>\n";
+		print "   <tr>\n";
+		print "    <td>\n";
+		print "     <div id=ScrollArea style=\"overflow:auto;\" onScroll=SaveScroll()>\n";
+		print "     <table width=100% cellpadding=0 cellspacing=0>\n";
+		$Query = mysql_query($QString); 
+		$Result = mysql_num_rows($Query);
+		if ($Result > 0) {
+			while ($QRow = mysql_fetch_array($Query)) {
+				$CallDate = trim($QRow["calldate"]);
+				$CLID = trim($QRow["clid"]);
+				$channel = trim($QRow["channel"]);
+				$Recording = $QRow["recording"];
+				$SRC = trim($QRow["src"]);
+				$Disposition = trim($QRow["disposition"]);
+				if ($QueryType == "callin") {
+					$LastApp = $QRow["lastapp"];
+					if (eregi("queue",$LastApp)) {
+						$Temp = $QRow["lastdata"];
+						eregi("([^,]+)",$Temp,$Parse);
+						$Queue = $Parse[1];
+					} else {
+						$Queue = "NA";
+					}
+					$DST = trim($QRow["dstchannel"]);
+					if (eregi("([0-9]+)@faxdetect",$DST,$Parse)) {
+						$DST = "Direct(".$Parse[1].")";
+					} else if (eregi("SIP/([0-9]+)",$DST,$Parse)) {
+						$DST = $Parse[1];
+					} else if (eregi("local/([0-9]+)@",$DST,$Parse)) {
+						$DST = $Parse[1];
+					} else if (eregi("IAX2/([0-9]+)",$DST,$Parse)) {
+						$DST = "Fax(".$Parse[1].")";
+					} else if (eregi("0901b([0-9]+)",$DST,$Parse)) {
+						$DST = "VM(".$Parse[1].")";
+					}
+				} else {
+					$DST = eregi_replace("^9","",trim($QRow["dst"]));
+				}
+				$Duration = $QRow["duration"];
+				$TotalDuration = $TotalDuration+$Duration;
+				$TotalBillable = $TotalBillable+$QRow["billsec"];
+				$TimeSTR = GetHMS($Duration);
+				print "      <tr>\n";
+				print "       <td align=center width=5%>$count</td>\n";
+				print "       <td align=center width=20%>$CallDate</td>\n";
+				print "       <td align=center width=20%>$CLID</td>\n";
+				print "       <td align=center width=15%>$SRC</td>\n";
+				print "       <td align=center width=10%>$DST</td>\n";
+				print "       <td align=center width=10%>$TimeSTR</td>\n";
+				print "       <td align=center width=10%>$Disposition</td>\n";
+				$Filename = "record/" . $Recording . ".gsm";
+				$Filename2 = "record/" . $Recording . ".wav";
+				if ($Recording != "" && file_exists($Filename)) {
+					print "       <td align=center width=10%><img height=15 width=15 src=images/play.jpg onclick=\"OpenPlayer('$CallDate','$QueryType','$SRC','$DST','$Filename')\"></td>\n";
+				} else if ($Recording != "" && file_exists($Filename2)) {
+					print "       <td align=center width=10%><img height=15 width=15 src=images/play.jpg onclick=\"OpenPlayer('$CallDate','$QueryType','$SRC','$DST','$Filename2')\"></td>\n";
+				} else {
+					print "       <td align=center width=10%></td>\n";
+				}
+				print "      </tr>\n";
+				$count++;
+			}
+		}
+		$count--;
+		$TimeSTR = GetHMS($TotalDuration);
+		print "     </table>\n";
+		print "     </div>\n";
+		print "    </td>\n";
+		print "   </tr>\n";
+		print "   <tr>\n";
+		print "    <td>\n";
+		print "     <hr width=100%>\n";
+		print "    </td>\n";
+		print "   </tr>\n";
+		print "   <tr>\n";
+		print "    <td>\n";
+		print "     <table width=100% cellpadding=0 cellspacing=0>\n";
+		print "      <tr>\n";
+		print "       <td align=center width=5%><b>".$count."</b></td>\n";
+		print "       <td align=center width=20%></td>\n";
+		print "       <td align=center width=20%></td>\n";
+		print "       <td align=center width=15%></td>\n";
+		print "       <td align=center width=10%></td>\n";
+		print "       <td align=center width=10%><b>$TimeSTR</b></td>\n";
+		print "       <td align=center width=10%></td>\n";
+		print "       <td align=center width=10%></td>\n";
+		print "      </tr>\n";
+		print "     </table>\n";
+		print "    </td>\n";
+		print "   </tr>\n";
+	}
+}
+?>

@@ -1,0 +1,72 @@
+/* main styles */
+
+input, body, table, tr, td {
+	font-family: Verdana, Arial, Helvetica, sans-serif;
+	font-size: 10px;
+}
+
+body {
+        background-color: #FFFFFF;
+}
+
+/* links */
+
+.cssSort, .cssSort:active, .cssSort:visited {
+	color: white;
+	text-decoration: none;
+}
+
+a, a:active, a:visited {
+	color: green;
+	text-decoration: none;
+}
+
+a:hover {
+	text-decoration: underline;
+	color: #333333;
+}
+
+.textMiniHeader {
+	font-size: 9px;
+	color: white;
+}
+
+.textHeader {
+	font-size: 12px;
+	color: #ffffff;
+}
+
+.textSubHeader, .textSubHeader:visited {
+	font-size: 10px;
+	color: #ffffff;
+	font-weight: bold;
+}
+
+.textSubHeader2, .textSubHeader2:visited {
+	font-size: 10px;
+	color: black;
+	font-weight: bold;
+}
+
+.textVMButton {
+	color: black;
+	font-family: Verdana, Arial, Helvetica, sans-serif;
+	font-size: 8;
+}
+
+.textVMHeader {
+	color: black;
+	font-family: Verdana, Arial, Helvetica, sans-serif;
+	font-size: 12px;
+	font-weight: bold;
+}
+
+.textVMText {
+	color: blue;
+	font-family: Verdana, Arial, Helvetica, sans-serif;
+	font-size: 9px;
+}
+
+@media print {
+	.noprint { display:none }
+}

@@ -1,0 +1,332 @@
+<?
+/* 
+####
+#### Common Functions
+####
+*/
+
+function DefineLoginStyles () {
+	print "<head>\n";
+	print " <META HTTP-EQUIV=\"Pragma\" CONTENT=\"no-cache\">\n";
+	print " <META HTTP-EQUIV=\"Expires\" CONTENT=\"-1\">\n";
+	print "	<style type=\"text/css\">\n";
+	print "		input.ButtonSml {width: 40;\n";
+	print "			font-size: 8pt;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		input.Button {width: 60;\n";
+	print "			font-size: 10pt;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		input.BorderBlue {border-color: blue;\n";
+	print "			font-size: 10pt;\n";
+	print "			font-family: \"Comic Sans MS\";\n";
+	print "			border-style: solid}\n";
+	print "		input.BorderGray {border-color: gray;\n";
+	print "			font-size: 10pt;\n";
+	print "			font-family: \"Comic Sans MS\";\n";
+	print "			border-style: solid}\n";
+	print "		tr.Text {font-size: 10pt;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		td.Title {font-size: 14pt;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		tr.Title {font-size: 14pt;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		tr.SmlTitle {font-size: 12pt;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		th.Title {font-size: 16pt;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		td.Text {font-size: 12pt;\n";
+	print "			color: blue;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		tr.MsgTitle {font-size: 12;\n";
+	print "			text-align: center;\n";
+	print "			font-weight: bold;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		td.MsgTitle {font-size: 12;\n";
+	print "			text-align: center;\n";
+	print "			font-weight: bold;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		td.EditTitle {font-size: 12;\n";
+	print "			text-align: left;\n";
+	print "			font-weight: bold;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		td.EditText {font-size: 12;\n";
+	print "			text-align: left;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		tr.MsgText {font-size: 8pt;\n";
+	print "			color: blue;\n";
+	print "			text-align: center;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		td.MsgText {font-size: 8pt;\n";
+	print "			color: blue;\n";
+	print "			text-align: center;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		textarea.Text {font-size: 8pt;\n";
+	print "			color: blue;\n";
+	print "			text-align: justify;\n";
+	print "			font-family: \"Comic Sans MS\"}\n";
+	print "		select.BorderBlue {border-color: blue;\n";
+	print "			font-size: 10pt;\n";
+	print "			font-family: \"Comic Sans MS\";\n";
+	print "			border-style: solid}\n";
+	print "		option.BorderBlue {border-color: blue;\n";
+	print "			font-size: 10pt;\n";
+	print "			font-family: \"Comic Sans MS\";\n";
+	print "			border-style: solid}\n";
+	print "		select.BorderGray {border-color: gray;\n";
+	print "			font-size: 10pt;\n";
+	print "			font-family: \"Comic Sans MS\";\n";
+	print "			border-style: solid}\n";
+	print "	</style>\n";
+	print "</head>\n";
+
+}
+
+function NoCache() {
+	header("Expires: Tue, 03 Jul 2001 06:00:00 GMT");
+	header("Last-Modified: " . gmdate("D, d M Y H:i:s") . " GMT");
+	header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
+	header("Cache-Control: post-check=0, pre-check=0", false);
+	header("Pragma: no-cache");
+}
+
+function DBConnect($P_DB) {
+	$DB = mysql_pconnect("127.0.0.1","root","NSS");
+	mysql_select_db($P_DB);
+	return $DB;
+}
+
+function DBChange($P_NewDB) {
+	mysql_select_db($P_NewDB);
+}
+
+function DBDisconnect($P_DB) {
+	mysql_close($P_DB);
+}
+
+function DBCmd($P_Query) {
+	$Result = mysql_query($P_Query);
+	return($Result);
+}
+
+function AMgrConnect () {
+	$Socket = fsockopen("127.0.0.1","5038");
+	fputs($Socket, "Action: Login\r\n");
+	fputs($Socket, "UserName: admin\r\n");
+	fputs($Socket, "Secret: NSS%Admin\r\n");
+	fputs($Socket, "Events: off\r\n\r\n");
+	return $Socket;
+}
+
+function AMgrDisconnect ($P_Socket) {
+	fclose($P_Socket);
+}
+
+function AMgrShowPeer ($P_Socket,$P_UID,&$P_Mailbox,&$P_Callerid,&$P_Context) {
+
+	$Exts = GatherInfo($P_UID);
+	
+	while (list ($Ext, $ExtArray) = each ($Exts)) {
+
+		$ExtInfoArray[$Ext]["Location"] = $ExtArray["Location"];
+		$ExtInfoArray[$Ext]["MAC"] = $ExtArray["MAC"];
+
+		fputs($P_Socket, "Action: SIPshowpeer\r\n");
+		fputs($P_Socket, "Peer: $Ext\r\n\r\n");
+
+		while (1) {
+			$Line = fgets($P_Socket);
+			if (eregi("VoiceMailbox *: +([0-9a-z]+@.+)$",$Line,$Parse) && $P_Mailbox == "") {
+				$P_Mailbox = $Parse[1];
+			} else if (eregi("callerid *: +(.+)$",$Line,$Parse) && $P_Callerid == "") {
+				$P_Callerid = $Parse[1];
+			} else if (eregi("context *: +(.+)$",$Line,$Parse) && $P_Context == "") {
+				$P_Context = $Parse[1];
+			} else if (eregi("Address-IP *: +(.+)$",$Line,$Parse)) {
+				$ExtInfoArray[$Ext]["IP"] = trim($Parse[1]);
+			} else if (eregi("Address-Port *: +(.+)$",$Line,$Parse)) {
+				$ExtInfoArray[$Ext]["Port"] = trim($Parse[1]);
+			} else if (eregi("codecorder *: +(.+)$",$Line,$Parse)) {
+				$ExtInfoArray[$Ext]["Codecs"] = $Parse[1];
+			} else if (eregi("Reg-Contact",$Line)) {
+				break;
+			} else if (eregi("not found",$Line)) {
+				break;
+			}
+		}
+	}
+
+	return $ExtInfoArray;
+
+}
+
+function GatherInfo ($P_Exten) {
+
+	$DB = DBConnect("asterisk");
+	$QString = "select name,description,mac from sip_conf where name like '%$P_Exten%' order by name";
+	$Query = mysql_query($QString);
+	if (mysql_num_rows($Query) > 0) {
+		while($QRow = mysql_fetch_array($Query)) {
+			$Ext = $QRow["name"];
+			$Exts[$Ext]["Location"] = $QRow["description"];
+			$Exts[$Ext]["MAC"] = $QRow["mac"];
+		}
+	}
+	DBDisconnect($DB);
+
+	return $Exts;
+
+}
+
+function GetMboxes ($P_Context) {
+    
+	$DB = DBConnect("asterisk");
+	$QString = "select mailbox,fullname from voicemail_conf where context='$P_Context' and fullname!='' order by fullname";
+	$Query = mysql_query($QString);
+	if (mysql_num_rows($Query) > 0) {
+		while ($QRow = mysql_fetch_array($Query)) {
+		    $Mailbox = $QRow["mailbox"];
+		    $Mboxes[$Mailbox] = $QRow["fullname"];
+		}
+	}
+	DBDisconnect($DB);
+
+	return $Mboxes;
+
+}
+
+function GetSelected () {
+	while (list ($Name, $Value) = each ($_POST)) {
+		if (stristr($Name,"vSelect")) {
+			$SFNum = eregi_replace("[a-z]+","",$Name);
+			$Selected[$Name]=$SFNum;
+		}
+	}
+        return $Selected;
+}
+
+function DisplayHeader ($P_Tab) {
+	$USER = $_SESSION['USERNAME'];
+
+	print "     <table width=100% cellspacing=0 cellpadding=0>\n";
+	print "      <tr height=37 bgcolor=#a9a9a9>\n";
+	print "       <td valign=bottom nowrap>\n";
+	print "        <table width=100% cellspacing=0 cellpadding=0>\n";
+	print "         <tr>\n";
+	print "          <td valign=bottom>\n";
+	print "           <input title=Status type=image src=images/tab_status.gif align=absmiddle Border=0 name=vStatus>\n";
+        if (GetPriv($USER,"TAB_voicemail") == 1) {
+		print "           <input title=Voicemail type=image src=images/tab_voicemail.gif align=absmiddle Border=0 name=vVoicemail>\n";
+	}
+	print "           <input title=Settings type=image src=images/tab_settings.gif align=absmiddle Border=0 name=vSettings>\n";
+        if (GetPriv($USER,"TAB_buddies") == 1) {
+		print "           <input title=Buddies type=image src=images/tab_buddies.gif align=absmiddle Border=0 name=vBuddies>\n";
+	}
+        if (GetPriv($USER,"TAB_directory") == 1) {
+		print "           <input title=Directory type=image src=images/tab_directory.gif align=absmiddle Border=0 name=vDirectory>\n";
+	}
+        if (GetPriv($USER,"TAB_reports") == 1) {
+		print "           <input title=Reports type=image src=images/tab_report.gif align=absmiddle Border=0 name=vReports>\n";
+	}
+        if (GetPriv($USER,"TAB_contacts") == 1) {
+		print "           <input title=\"Speed Dial\" type=image src=images/tab_contacts.gif align=absmiddle Border=0 name=vContacts>\n";
+	}
+	print "          </td>\n";
+	print "          <td align=right>\n";
+	print "           <img src=images/logo.gif width=230 height=50  align=absmiddle>\n";
+	print "          </td>\n";
+	print "         </tr>\n";
+	print "        </table>\n";
+	print "       </td>\n";
+	print "      </tr>\n";
+	print "      <tr height=2 bgcolor=#183c8f>\n";
+	print "       <td>\n";
+	print "        <img src=images/transparent_line.gif width=800 height=2 border=0><br>\n";
+	print "       </td>\n";
+	print "      </tr>\n";
+	print "      <tr height=5 bgcolor=#e9e9e9>\n";
+	print "       <td>\n";
+	print "        <table width=100%>\n";
+	print "         <tr>\n";
+	print "          <td>\n";
+	print "           <input type=text style=\"border-style:none; border-width:0; background:#e9e9e9\" name=vTabTitle value=$P_Tab>\n";
+	print "          </td>\n";
+	print "          <td align=right>Logged in as <strong>".$USER."</strong> (<a href=Logout.php>Logout</a>)</td>\n";
+	print "         </tr>\n";
+	print "        </table>\n";
+	print "       </td>\n";
+	print "      </tr>\n";
+	print "      <tr>\n";
+	print "       <td bgcolor=#f5f5f5 height=8 style=\"background-image: url(images/shadow_gray.gif); background-repeat: repeat-x; border-right: #aaaaaa 1px solid;\">\n";
+	print "        <img src=images/transparent_line.gif width=135 height=2 border=0><br>\n";
+	print "       </td>\n";
+	print "       <td height=8 style=\"background-image: url(images/shadow.gif); background-repeat: repeat-x;\" bgcolor=#ffffff></td>\n";
+	print "      </tr>\n";
+	print "     </table>\n";
+}
+
+function CallBuddy() {
+        $USER = $_SESSION['USERNAME'];
+
+	$DB = DBConnect("phoneinfo");
+	$QString = "select * from buddies where user='$USER'";
+	$Query = mysql_query($QString);
+	if (mysql_num_rows($Query) > 0) {
+		$QRow = mysql_fetch_array($Query);
+		$SOURCE = $QRow["sourcephone"];
+	} else {
+		$SOURCE = $USER;
+	}
+	DBChange("asterisk");
+	$QString = "select * from sip_conf where username='$USER'";
+	$Query = mysql_query($QString);
+	$QRow = mysql_fetch_array($Query);
+	$CALLERID = $QRow["callerid"];
+	$CDR = $QRow["accountcode"];
+	if (strlen($SOURCE) >= 7) {
+		$QString = "select * from companys where cdr='$CDR'";
+		$Query = mysql_query($QString);
+		$QRow = mysql_fetch_array($Query);
+		$CALLERID = $QRow["callback"];
+	}
+	DBDisconnect($DB);
+
+	$Buddy = ereg_replace("-","",$_POST["vContactNumber"]);
+	$Buddy = ereg_replace(" ","",$Buddy);
+
+	if (strlen($Buddy) >= 7) {
+		$Buddy = "9".$Buddy;
+	}
+	$FP = fopen("/tmp/$USER", "w");
+	fwrite($FP,"Channel: Local/$SOURCE@autoDIAL\n");
+	fwrite($FP,"CallerID: $CALLERID\n");
+	fwrite($FP,"Account: $CDR\n");
+	fwrite($FP,"MaxRetries: 1\n");
+	fwrite($FP,"RetryTime: 15\n");
+	fwrite($FP,"WaitTime: 20\n");
+	fwrite($FP,"context: localPHONES\n");
+	fwrite($FP,"Extension: $Buddy\n");
+	fwrite($FP,"Priority: 1\n");
+	fclose($FP);
+	exec("mv /tmp/$USER /var/spool/asterisk/outgoing");
+}
+
+function GetPriv($P_User,$P_Priv) {
+	$DB = DBConnect("asterisk");
+	$QString = "select $P_Priv from gui_privs where extension='$P_User'";
+	$Query = mysql_query($QString);
+	if (mysql_num_rows($Query) > 0) {
+		$QRow = mysql_fetch_array($Query);
+		$Priv = $QRow["$P_Priv"];
+	} else {
+		$QString = "select $P_Priv from gui_privs where extension='default'";
+		$Query = mysql_query($QString);
+		if (mysql_num_rows($Query) > 0) {
+			$QRow = mysql_fetch_array($Query);
+			$Priv = $QRow["$P_Priv"];
+		} else {
+			$Priv = 0;
+		}
+	}
+	return ($Priv);
+}
+?>

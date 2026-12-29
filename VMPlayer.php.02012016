@@ -1,0 +1,67 @@
+<?
+        $DATE = $_GET["DATE"];
+        $FROM = $_GET["FROM"];
+        $LEN = $_GET["LEN"];
+        $FILE = $_GET["FNAME"];
+
+        print "<head>\n";
+        print " <META HTTP-EQUIV=\"Pragma\" CONTENT=\"no-cache\">\n";
+        print " <META HTTP-EQUIV=\"Expires\" CONTENT=\"-1\">\n";
+        print " <link href=main.css rel=stylesheet>\n";
+        print "</head>\n";
+
+        print "<html>\n";
+        print "  <table>\n";
+	if (eregi("msie",$_SERVER["HTTP_USER_AGENT"])) {
+                print "   <tr>\n";
+                print "    <td><b>Date:</b></td><td>$DATE</td><td></td>\n";
+                print "   </tr>\n";
+                print "   <tr>\n";
+                print "    <td><b>From:</b></td><td>$FROM</td><td></td>\n";
+                print "   </tr>\n";
+                print "   <tr>\n";
+                print "    <td><b>Duration:</b></td><td>$LEN</td><td></td>\n";
+                print "   </tr>\n";
+		print "   <tr>\n";
+		print "    <td valign=middle><b>Voicemail: </b></td>\n";
+		print "    <td align=left>\n";
+		print "     <OBJECT id=\"VIDEO\" width=\"200\" height=\"30\"\n";
+		print "      CLASSID=\"CLSID:6BF52A52-394A-11d3-B153-00C04F79FAA6\"\n";
+		print "      type=\"application/x-oleobject\">\n";
+		print "      <PARAM NAME=\"URL\" VALUE=$FILE>\n";
+		print "      <PARAM NAME=\"SendPlayStateChangeEvents\" VALUE=\"False\">\n";
+		print "      <PARAM NAME=\"AutoStart\" VALUE=\"False\">\n";
+		print "      <PARAM name=\"uiMode\" value=\"full\">\n";
+		print "      <PARAM name=\"ShowControls\" value=\"True\">\n";
+		print "      <PARAM name=\"PlayCount\" value=\"1\">\n";
+		print "     </OBJECT>\n";
+		print "    </td>\n";
+		print "    <td></td>\n";
+		print "   </tr>\n";
+	} else {
+                print "   <tr>\n";
+                print "    <td><b>Date:</b></td><td>$DATE</td><td></td>\n";
+                print "   </tr>\n";
+                print "   <tr>\n";
+                print "    <td><b>From:</b></td><td>$FROM</td><td></td>\n";
+                print "   </tr>\n";
+                print "   <tr>\n";
+                print "    <td><b>Duration:</b></td><td>$LEN</td><td></td>\n";
+                print "   </tr>\n";
+		print "   <tr valign=middle>\n";
+		print "    <td><b>Voicemail: </b></td>\n";
+		print "    <td>\n";
+		$IP=$_SERVER["REMOTE_ADDR"];
+		if (eregi("^192",$IP)) {
+			print "     <embed src=$FILE qtsrc=\"http://192.168.2.24/myphone/$FILE\" height=20 width=75 autoplay=false controls=playbutton qtsrcdontusebrowser=true cache=false pluginspage=\"/quicktime/download/\" controller=true>\n";
+		} else {
+			print "     <embed src=$FILE qtsrc=\"http://fiscal.nss-corp.com/myphone/$FILE\" height=20 width=75 autoplay=false controls=playbutton qtsrcdontusebrowser=true cache=false pluginspage=\"/quicktime/download/\" controller=true>\n";
+		}
+		print "    </td>\n";
+		print "    <td></td>\n";
+		print "   </tr>\n";
+	}
+        print "  </table>\n";
+	print "  <input type=hidden name=FNAME value=$FILE>\n";
+        print "</html>\n";
+?>
